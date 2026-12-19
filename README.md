@@ -15,10 +15,10 @@
 
 | 项目 | 实测值（v0.2.0） |
 |---|---|
-| 二进制体积 | Linux amd64 14.3 MB / Linux arm64 13.7 MB / Windows 14.6 MB（单文件，纯 Go、无动态库） |
-| 内存（Windows 工作集） | Server ≈ 13–17 MB；Agent ≈ 18 MB（未开进程检查），开启 2 个进程检查时 ≈ 26 MB（Linux 上通常更低） |
+| 二进制体积 | Linux amd64 17.9 MB / Linux arm64 16.9 MB / Windows 17.9 MB（Go 1.27.5 编译；单文件，纯 Go、无动态库） |
+| 内存（Windows 工作集） | Server ≈ 15–17 MB；Agent ≈ 18 MB（未开进程检查），开启进程检查时 ≈ 27 MB（Linux 上通常更低） |
 | SQLite 数据库 | 1 台服务器 + 8 个采样点 + 4 个检查项 + 5 条事件时 45 KB |
-| 依赖 | Agent 采集用 `gopsutil`；SQLite 驱动 `modernc.org/sqlite`（纯 Go）；其余为标准库 |
+| 依赖 | Agent 采集用 `gopsutil v3`；SQLite 驱动 `modernc.org/sqlite v1.64.0`（纯 Go）；其余为标准库 |
 
 ## 目录结构
 
@@ -39,7 +39,7 @@ minimon/
 
 ## 快速开始
 
-要求：Go 1.21+（仅自行编译时需要）。
+要求：Go 1.27.5+（`go.mod` 已声明 `go 1.27.5`；仅自行编译时需要）。本机 Go ≥ 1.21 且 `GOTOOLCHAIN=auto`（默认）时会自动下载并使用 1.27.5 工具链，无需手工安装；国内网络可配合 `GOPROXY=https://goproxy.cn,direct` 与 `GOSUMDB="sum.golang.org https://goproxy.cn/sumdb/sum.golang.org"`。
 
 ```bash
 # 1. 构建（国内网络拉不下依赖时先执行：GOPROXY=https://goproxy.cn,direct go mod tidy）
