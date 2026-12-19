@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minimon · 服务器状态</title>
+<style>
+  :root{
+    --bg:#f3f5f9; --card:#ffffff; --ink:#18202c; --muted:#6b7686; --line:#e4e8ef;
+    --accent:#2563eb; --ok:#16a34a; --warn:#d97706; --danger:#dc2626; --track:#e9edf4;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1180px;margin:0 auto;padding:24px 20px 44px}
+  code,pre{font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",Menlo,monospace}
+
+  .top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+  .brand{display:flex;align-items:center;gap:12px}
+  .logo{width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#2563eb,#0ea5e9);color:#fff;display:grid;place-items:center;font-weight:700;font-size:19px;letter-spacing:-.5px;box-shadow:0 4px 12px rgba(37,99,235,.28)}
+  h1{font-size:19px;margin:0;letter-spacing:-.2px}
+  .sub{margin:1px 0 0;color:var(--muted);font-size:12px}
+  .stats{display:flex;gap:8px;flex-wrap:wrap}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 12px;display:flex;flex-direction:column;min-width:74px}
+  .stat-label{font-size:11px;color:var(--muted)}
+  .stat-value{font-size:16px;font-weight:650;font-variant-numeric:tabular-nums;line-height:1.3}
+  .stat-value.small{font-size:12px;font-weight:500;color:var(--muted);padding-top:3px}
+  .stat.bad .stat-value{color:var(--danger)}
+
+  .banner{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:13px}
+  .hidden{display:none!important}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;margin-bottom:22px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 16px 12px;box-shadow:0 1px 2px rgba(16,24,40,.04);transition:opacity .2s}
+  .card.offline{opacity:.8}
+  .card.offline .name{color:var(--muted)}
+  .card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px}
+  .name{font-size:16px;font-weight:650;letter-spacing:-.1px;word-break:break-all}
+  .meta{font-size:11.5px;color:var(--muted);margin-top:2px;word-break:break-all}
+  .pill{flex:none;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;border:1px solid transparent;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+  .pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+  .pill.online{color:#15803d;background:#f0fdf4;border-color:#bbf7d0}
+  .pill.offline{color:#b91c1c;background:#fef2f2;border-color:#fecaca}
+  .tags{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 10px}
+  .tag{font-size:11.5px;font-weight:600;border-radius:6px;padding:1px 8px}
+  .tag.alert{color:#b91c1c;background:#fef2f2;border:1px solid #fecaca}
+
+  .metric{margin-bottom:10px}
+  .metric-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px}
+  .metric-label{font-size:12px;color:var(--muted)}
+  .metric-val{font-size:14.5px;font-weight:650;font-variant-numeric:tabular-nums}
+  .metric-val.warn{color:var(--warn)}
+  .metric-val.danger{color:var(--danger)}
+  .bar{position:relative;height:7px;border-radius:999px;background:var(--track)}
+  .bar > i{display:block;height:100%;border-radius:999px;background:var(--accent);transition:width .4s ease;min-width:2px}
+  .bar > i.warn{background:var(--warn)}
+  .bar > i.danger{background:var(--danger)}
+  .bar > .mark{position:absolute;top:-3px;bottom:-3px;width:2px;border-radius:1px;background:rgba(24,32,44,.28)}
+
+  .spark{position:relative;margin:12px 0 10px;height:46px;border-radius:8px;background:#f8fafc;border:1px solid #eef1f6;overflow:hidden}
+  .spark svg{display:block;width:100%;height:100%;color:var(--accent)}
+  .spark.offline svg{color:#9aa5b5}
+  .spark .spark-label{position:absolute;left:8px;top:4px;font-size:10px;color:var(--muted);letter-spacing:.2px;pointer-events:none;background:rgba(248,250,252,.88);padding:0 3px;border-radius:3px;z-index:1}
+  .spark .spark-empty{position:absolute;inset:0;display:grid;place-items:center;font-size:11px;color:var(--muted)}
+
+  .card-foot{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding-top:10px;border-top:1px dashed var(--line)}
+  .card-foot div{display:flex;flex-direction:column;gap:1px;min-width:0}
+  .card-foot span{font-size:10.5px;color:var(--muted)}
+  .card-foot b{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lastseen{margin-top:9px;font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
+  .card.offline .lastseen{color:#b91c1c}
+
+  .empty{grid-column:1/-1;background:var(--card);border:1px dashed #cbd5e1;border-radius:var(--radius);padding:28px 22px}
+  .empty h3{margin:0 0 6px;font-size:16px}
+  .empty p{margin:0 0 12px;color:var(--muted);font-size:13px}
+  .empty pre{margin:0;background:#0f172a;color:#e2e8f0;border-radius:10px;padding:12px 14px;font-size:12.5px;overflow-x:auto;line-height:1.7}
+
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;box-shadow:0 1px 2px rgba(16,24,40,.04)}
+  .panel-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}
+  .panel-head h2{font-size:14.5px;margin:0}
+  .hint{font-size:11.5px;color:var(--muted)}
+  .events{display:flex;flex-direction:column;max-height:330px;overflow:auto}
+  .event{display:flex;gap:10px;padding:8px 2px;border-top:1px solid #f1f4f8;font-size:12.5px;align-items:flex-start}
+  .event:first-child{border-top:0}
+  .dot{flex:none;width:8px;height:8px;border-radius:50%;margin-top:5px;background:var(--ok)}
+  .event.alert .dot{background:var(--danger)}
+  .event-time{flex:none;color:var(--muted);font-variant-numeric:tabular-nums;width:64px;white-space:nowrap}
+  .event-msg{flex:1;min-width:0;word-break:break-word}
+  .ev-kind{font-weight:650;margin-right:3px}
+  .event.alert .ev-kind{color:#b91c1c}
+  .event.ok .ev-kind{color:#15803d}
+  .events-empty{padding:14px 2px;color:var(--muted);font-size:12.5px}
+  .foot{margin-top:18px;text-align:center;color:#94a0b0;font-size:11.5px}
+
+  @media (max-width:560px){
+    .wrap{padding:16px 12px 36px}
+    .grid{grid-template-columns:1fr}
+    .event-time{width:58px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div class="logo">M</div>
+      <div>
+        <h1>Minimon</h1>
+        <p class="sub">轻量服务器状态聚合</p>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="stat"><span class="stat-label">在线</span><span class="stat-value" id="stat-online">-</span></div>
+      <div class="stat" id="stat-offline-box"><span class="stat-label">离线</span><span class="stat-value" id="stat-offline">-</span></div>
+      <div class="stat" id="stat-firing-box"><span class="stat-label">活跃告警</span><span class="stat-value" id="stat-firing">-</span></div>
+      <div class="stat"><span class="stat-label">刷新时间</span><span class="stat-value small" id="stat-updated">-</span></div>
+    </div>
+  </header>
+
+  <div id="banner" class="banner hidden"></div>
+
+  <main id="grid" class="grid"></main>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>最近事件</h2>
+      <span class="hint">上下线、恢复、超阈值都会记录，最多保留 50 条</span>
+    </div>
+    <div id="events" class="events"></div>
+  </section>
+
+  <footer class="foot">Minimon 0.1.0 · 单二进制轻量监控 · 每 5 秒自动刷新</footer>
+</div>
+
+<script>window.__SNAP__ = {"now": 1797669000, "total": 3, "online": 2, "firing": 2, "servers": [{"id": "hk-1", "name": "hk-1", "hostname": "hk-1.novalocal", "os": "linux/amd64", "cores": 2, "uptime": 274320, "first_seen": 1795077000, "last_seen": 1797668997, "online": true, "latest": {"cpu": 23.4, "mem": 48.2, "disk": 61.5, "load1": 0.42, "net_in": 14234.0, "net_out": 8621.0}, "history": [{"t": 1797668410, "cpu": 26.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668420, "cpu": 29.4, "mem": 45.0, "disk": 60.0}, {"t": 1797668430, "cpu": 31.4, "mem": 45.0, "disk": 60.0}, {"t": 1797668440, "cpu": 32.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668450, "cpu": 32.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668460, "cpu": 32.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668470, "cpu": 30.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668480, "cpu": 29.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668490, "cpu": 27.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668500, "cpu": 26.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668510, "cpu": 25.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668520, "cpu": 24.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668530, "cpu": 24.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668540, "cpu": 24.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668550, "cpu": 23.8, "mem": 45.0, "disk": 60.0}, {"t": 1797668560, "cpu": 23.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668570, "cpu": 22.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668580, "cpu": 20.8, "mem": 45.0, "disk": 60.0}, {"t": 1797668590, "cpu": 18.8, "mem": 45.0, "disk": 60.0}, {"t": 1797668600, "cpu": 16.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668610, "cpu": 14.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668620, "cpu": 12.1, "mem": 45.0, "disk": 60.0}, {"t": 1797668630, "cpu": 10.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668640, "cpu": 9.8, "mem": 45.0, "disk": 60.0}, {"t": 1797668650, "cpu": 10.1, "mem": 45.0, "disk": 60.0}, {"t": 1797668660, "cpu": 11.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668670, "cpu": 13.4, "mem": 45.0, "disk": 60.0}, {"t": 1797668680, "cpu": 16.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668690, "cpu": 19.4, "mem": 45.0, "disk": 60.0}, {"t": 1797668700, "cpu": 22.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668710, "cpu": 25.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668720, "cpu": 27.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668730, "cpu": 29.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668740, "cpu": 29.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668750, "cpu": 29.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668760, "cpu": 29.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668770, "cpu": 28.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668780, "cpu": 27.9, "mem": 45.0, "disk": 60.0}, {"t": 1797668790, "cpu": 27.4, "mem": 45.0, "disk": 60.0}, {"t": 1797668800, "cpu": 27.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668810, "cpu": 27.4, "mem": 45.0, "disk": 60.0}, {"t": 1797668820, "cpu": 27.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668830, "cpu": 28.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668840, "cpu": 28.1, "mem": 45.0, "disk": 60.0}, {"t": 1797668850, "cpu": 27.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668860, "cpu": 26.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668870, "cpu": 24.9, "mem": 45.0, "disk": 60.0}, {"t": 1797668880, "cpu": 22.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668890, "cpu": 19.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668900, "cpu": 16.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668910, "cpu": 13.9, "mem": 45.0, "disk": 60.0}, {"t": 1797668920, "cpu": 11.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668930, "cpu": 10.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668940, "cpu": 9.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668950, "cpu": 9.9, "mem": 45.0, "disk": 60.0}, {"t": 1797668960, "cpu": 11.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668970, "cpu": 13.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668980, "cpu": 16.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668990, "cpu": 18.7, "mem": 45.0, "disk": 60.0}, {"t": 1797669000, "cpu": 21.2, "mem": 45.0, "disk": 60.0}], "rules": {"cpu": {"breaches": 0, "firing": false}, "mem": {"breaches": 0, "firing": false}, "disk": {"breaches": 0, "firing": false}}}, {"id": "sh-2", "name": "sh-2", "hostname": "sh-2.internal", "os": "linux/amd64", "cores": 4, "uptime": 93784, "first_seen": 1796632200, "last_seen": 1797668998, "online": true, "latest": {"cpu": 94.2, "mem": 91.8, "disk": 72.1, "load1": 5.81, "net_in": 2842110.0, "net_out": 431882.0}, "history": [{"t": 1797668410, "cpu": 66.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668420, "cpu": 66.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668430, "cpu": 65.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668440, "cpu": 64.1, "mem": 45.0, "disk": 60.0}, {"t": 1797668450, "cpu": 62.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668460, "cpu": 61.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668470, "cpu": 60.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668480, "cpu": 59.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668490, "cpu": 59.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668500, "cpu": 59.8, "mem": 45.0, "disk": 60.0}, {"t": 1797668510, "cpu": 60.1, "mem": 45.0, "disk": 60.0}, {"t": 1797668520, "cpu": 60.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668530, "cpu": 59.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668540, "cpu": 58.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668550, "cpu": 57.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668560, "cpu": 54.8, "mem": 45.0, "disk": 60.0}, {"t": 1797668570, "cpu": 52.4, "mem": 45.0, "disk": 60.0}, {"t": 1797668580, "cpu": 50.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668590, "cpu": 48.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668600, "cpu": 48.1, "mem": 45.0, "disk": 60.0}, {"t": 1797668610, "cpu": 48.8, "mem": 45.0, "disk": 60.0}, {"t": 1797668620, "cpu": 50.8, "mem": 45.0, "disk": 60.0}, {"t": 1797668630, "cpu": 54.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668640, "cpu": 58.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668650, "cpu": 63.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668660, "cpu": 68.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668670, "cpu": 72.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668680, "cpu": 76.4, "mem": 45.0, "disk": 60.0}, {"t": 1797668690, "cpu": 79.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668700, "cpu": 81.1, "mem": 45.0, "disk": 60.0}, {"t": 1797668710, "cpu": 81.9, "mem": 45.0, "disk": 60.0}, {"t": 1797668720, "cpu": 82.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668730, "cpu": 81.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668740, "cpu": 81.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668750, "cpu": 80.9, "mem": 45.0, "disk": 60.0}, {"t": 1797668760, "cpu": 81.1, "mem": 45.0, "disk": 60.0}, {"t": 1797668770, "cpu": 81.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668780, "cpu": 82.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668790, "cpu": 83.4, "mem": 45.0, "disk": 60.0}, {"t": 1797668800, "cpu": 84.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668810, "cpu": 84.4, "mem": 45.0, "disk": 60.0}, {"t": 1797668820, "cpu": 83.9, "mem": 45.0, "disk": 60.0}, {"t": 1797668830, "cpu": 82.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668840, "cpu": 80.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668850, "cpu": 77.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668860, "cpu": 74.1, "mem": 45.0, "disk": 60.0}, {"t": 1797668870, "cpu": 70.9, "mem": 45.0, "disk": 60.0}, {"t": 1797668880, "cpu": 68.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668890, "cpu": 66.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668900, "cpu": 66.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668910, "cpu": 67.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668920, "cpu": 69.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668930, "cpu": 72.9, "mem": 45.0, "disk": 60.0}, {"t": 1797668940, "cpu": 77.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668950, "cpu": 81.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668960, "cpu": 85.4, "mem": 45.0, "disk": 60.0}, {"t": 1797668970, "cpu": 89.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668980, "cpu": 91.9, "mem": 45.0, "disk": 60.0}, {"t": 1797668990, "cpu": 94.0, "mem": 45.0, "disk": 60.0}, {"t": 1797669000, "cpu": 95.3, "mem": 45.0, "disk": 60.0}], "rules": {"cpu": {"breaches": 4, "firing": true}, "mem": {"breaches": 3, "firing": true}, "disk": {"breaches": 0, "firing": false}}}, {"id": "bj-3", "name": "bj-3", "hostname": "bj-3", "os": "linux/arm64", "cores": 2, "uptime": 1234567, "first_seen": 1792485000, "last_seen": 1797668815, "online": false, "latest": {"cpu": 8.1, "mem": 31.4, "disk": 44.0, "load1": 0.12, "net_in": 2048.0, "net_out": 1024.0}, "history": [{"t": 1797668410, "cpu": 10.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668420, "cpu": 9.8, "mem": 45.0, "disk": 60.0}, {"t": 1797668430, "cpu": 9.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668440, "cpu": 9.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668450, "cpu": 9.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668460, "cpu": 9.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668470, "cpu": 9.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668480, "cpu": 8.8, "mem": 45.0, "disk": 60.0}, {"t": 1797668490, "cpu": 8.4, "mem": 45.0, "disk": 60.0}, {"t": 1797668500, "cpu": 7.8, "mem": 45.0, "disk": 60.0}, {"t": 1797668510, "cpu": 7.1, "mem": 45.0, "disk": 60.0}, {"t": 1797668520, "cpu": 6.4, "mem": 45.0, "disk": 60.0}, {"t": 1797668530, "cpu": 5.8, "mem": 45.0, "disk": 60.0}, {"t": 1797668540, "cpu": 5.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668550, "cpu": 5.1, "mem": 45.0, "disk": 60.0}, {"t": 1797668560, "cpu": 5.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668570, "cpu": 5.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668580, "cpu": 6.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668590, "cpu": 7.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668600, "cpu": 8.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668610, "cpu": 9.4, "mem": 45.0, "disk": 60.0}, {"t": 1797668620, "cpu": 10.3, "mem": 45.0, "disk": 60.0}, {"t": 1797668630, "cpu": 11.1, "mem": 45.0, "disk": 60.0}, {"t": 1797668640, "cpu": 11.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668650, "cpu": 11.9, "mem": 45.0, "disk": 60.0}, {"t": 1797668660, "cpu": 11.9, "mem": 45.0, "disk": 60.0}, {"t": 1797668670, "cpu": 11.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668680, "cpu": 11.4, "mem": 45.0, "disk": 60.0}, {"t": 1797668690, "cpu": 11.1, "mem": 45.0, "disk": 60.0}, {"t": 1797668700, "cpu": 10.8, "mem": 45.0, "disk": 60.0}, {"t": 1797668710, "cpu": 10.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668720, "cpu": 10.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668730, "cpu": 10.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668740, "cpu": 10.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668750, "cpu": 10.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668760, "cpu": 10.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668770, "cpu": 10.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668780, "cpu": 9.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668790, "cpu": 9.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668800, "cpu": 8.1, "mem": 45.0, "disk": 60.0}, {"t": 1797668810, "cpu": 7.1, "mem": 45.0, "disk": 60.0}, {"t": 1797668820, "cpu": 6.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668830, "cpu": 5.5, "mem": 45.0, "disk": 60.0}, {"t": 1797668840, "cpu": 5.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668850, "cpu": 4.8, "mem": 45.0, "disk": 60.0}, {"t": 1797668860, "cpu": 5.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668870, "cpu": 5.4, "mem": 45.0, "disk": 60.0}, {"t": 1797668880, "cpu": 6.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668890, "cpu": 7.1, "mem": 45.0, "disk": 60.0}, {"t": 1797668900, "cpu": 8.0, "mem": 45.0, "disk": 60.0}, {"t": 1797668910, "cpu": 8.9, "mem": 45.0, "disk": 60.0}, {"t": 1797668920, "cpu": 9.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668930, "cpu": 10.2, "mem": 45.0, "disk": 60.0}, {"t": 1797668940, "cpu": 10.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668950, "cpu": 10.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668960, "cpu": 10.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668970, "cpu": 10.7, "mem": 45.0, "disk": 60.0}, {"t": 1797668980, "cpu": 10.6, "mem": 45.0, "disk": 60.0}, {"t": 1797668990, "cpu": 10.7, "mem": 45.0, "disk": 60.0}, {"t": 1797669000, "cpu": 10.8, "mem": 45.0, "disk": 60.0}], "rules": {"cpu": {"breaches": 0, "firing": false}, "mem": {"breaches": 0, "firing": false}, "disk": {"breaches": 0, "firing": false}}}], "events": [{"time": 1797668940, "server": "sh-2", "kind": "cpu", "level": "alert", "message": "使用率 94.2%，已连续 3 次超过阈值 90%。"}, {"time": 1797668880, "server": "bj-3", "kind": "offline", "level": "alert", "message": "bj-3 已离线，最后上报于 16:21:55，已超过 30 秒未上报。"}, {"time": 1797668100, "server": "sh-2", "kind": "mem", "level": "alert", "message": "使用率 91.8%，已连续 3 次超过阈值 90%。"}, {"time": 1797663600, "server": "hk-1", "kind": "disk", "level": "ok", "message": "使用率已恢复至 61.5%（阈值 90%）。"}, {"time": 1797663540, "server": "hk-1", "kind": "disk", "level": "alert", "message": "使用率 92.0%，已连续 3 次超过阈值 90%。"}, {"time": 1797661800, "server": "hk-1", "kind": "online", "level": "ok", "message": "hk-1 已恢复上线（离线约 2 分 5 秒），当前 CPU 12.0%，内存 45.1%。"}], "thresholds": {"cpu": 90, "mem": 90, "disk": 90}};</script>
+<script>
+(function(){
+  'use strict';
+  var NS = 'http://www.w3.org/2000/svg';
+  var RULES = ['cpu', 'mem', 'disk'];
+  var RULE_LABEL = { cpu: 'CPU', mem: '内存', disk: '磁盘' };
+  var KIND_LABEL = { offline: '离线', online: '上线', cpu: 'CPU', mem: '内存', disk: '磁盘' };
+  var REFRESH_MS = 5000;
+  var inflight = false;
+
+  function $(id){ return document.getElementById(id); }
+
+  function el(tag, cls, text){
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = text;
+    return n;
+  }
+
+  function num(v){ v = Number(v); return isFinite(v) ? v : 0; }
+
+  function pct(v){ return num(v).toFixed(1) + '%'; }
+
+  function rate(v){
+    v = num(v);
+    if (v < 1024) return v.toFixed(0) + ' B/s';
+    if (v < 1048576) return (v / 1024).toFixed(1) + ' KB/s';
+    if (v < 1073741824) return (v / 1048576).toFixed(1) + ' MB/s';
+    return (v / 1073741824).toFixed(2) + ' GB/s';
+  }
+
+  function uptime(sec){
+    sec = Math.max(0, Math.floor(num(sec)));
+    var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+    if (d > 0) return d + ' 天 ' + h + ' 小时';
+    if (h > 0) return h + ' 小时 ' + m + ' 分';
+    return m + ' 分 ' + (sec % 60) + ' 秒';
+  }
+
+  function ago(ts, now){
+    var d = Math.max(0, Math.round(num(now) - num(ts)));
+    if (d < 60) return d + ' 秒前';
+    if (d < 3600) return Math.floor(d / 60) + ' 分钟前';
+    if (d < 86400) return Math.floor(d / 3600) + ' 小时前';
+    return Math.floor(d / 86400) + ' 天前';
+  }
+
+  function pad(n){ return String(n).padStart(2, '0'); }
+
+  function clock(ts){
+    var d = new Date(num(ts) * 1000);
+    var t = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+    var now = new Date();
+    if (d.toDateString() === now.toDateString()) return t;
+    return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + t;
+  }
+
+  function levelFor(v, limit){
+    if (!(limit > 0)) return '';
+    if (v >= limit) return 'danger';
+    if (v >= limit - 10) return 'warn';
+    return '';
+  }
+
+  function metricRow(label, value, limit){
+    var cls = levelFor(value, limit);
+    var box = el('div', 'metric');
+    var top = el('div', 'metric-top');
+    top.appendChild(el('span', 'metric-label', label));
+    top.appendChild(el('span', 'metric-val' + (cls ? ' ' + cls : ''), pct(value)));
+    box.appendChild(top);
+
+    var bar = el('div', 'bar');
+    var fill = el('i', cls);
+    fill.style.width = Math.min(100, Math.max(0, value)) + '%';
+    bar.appendChild(fill);
+    if (limit > 0 && limit < 100) {
+      var mark = el('span', 'mark');
+      mark.style.left = limit + '%';
+      mark.title = '告警阈值 ' + limit + '%';
+      bar.appendChild(mark);
+    }
+    box.appendChild(bar);
+    return box;
+  }
+
+  function sparkline(history, isOffline){
+    var box = el('div', 'spark' + (isOffline ? ' offline' : ''));
+    var pts = (history || []).slice(-60);
+    box.appendChild(el('span', 'spark-label', 'CPU 趋势 · 近 ' + pts.length + ' 次采样'));
+    if (pts.length < 2) {
+      box.appendChild(el('div', 'spark-empty', '等待更多采样数据'));
+      return box;
+    }
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 240 46');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    var coords = pts.map(function(p, i){
+      var x = (i / (pts.length - 1)) * 240;
+      var y = 42 - (Math.min(100, Math.max(0, num(p.cpu))) / 100) * 38;
+      return x.toFixed(1) + ',' + y.toFixed(1);
+    }).join(' ');
+    var line = document.createElementNS(NS, 'polyline');
+    line.setAttribute('points', coords);
+    line.setAttribute('fill', 'none');
+    line.setAttribute('stroke', 'currentColor');
+    line.setAttribute('stroke-width', '1.8');
+    line.setAttribute('stroke-linejoin', 'round');
+    line.setAttribute('stroke-linecap', 'round');
+    line.setAttribute('vector-effect', 'non-scaling-stroke');
+    svg.appendChild(line);
+    box.appendChild(svg);
+    return box;
+  }
+
+  function buildCard(srv, snap){
+    var card = el('article', 'card' + (srv.online ? '' : ' offline'));
+    var displayName = srv.name || srv.id;
+
+    var head = el('div', 'card-head');
+    var nameWrap = el('div');
+    nameWrap.appendChild(el('div', 'name', displayName));
+    var metaParts = [];
+    if (srv.hostname && srv.hostname !== displayName) metaParts.push(srv.hostname);
+    if (srv.os) metaParts.push(srv.os);
+    if (srv.cores) metaParts.push(srv.cores + ' 核');
+    if (metaParts.length) nameWrap.appendChild(el('div', 'meta', metaParts.join(' · ')));
+    head.appendChild(nameWrap);
+    head.appendChild(el('span', 'pill ' + (srv.online ? 'online' : 'offline'), srv.online ? '在线' : '离线'));
+    card.appendChild(head);
+
+    var rules = srv.rules || {};
+    var firing = RULES.filter(function(r){ return rules[r] && rules[r].firing; });
+    if (firing.length) {
+      var tags = el('div', 'tags');
+      firing.forEach(function(r){ tags.appendChild(el('span', 'tag alert', RULE_LABEL[r] + ' 超过阈值')); });
+      card.appendChild(tags);
+    }
+
+    var th = snap.thresholds || {};
+    var latest = srv.latest || {};
+    var metrics = el('div', 'metrics');
+    metrics.appendChild(metricRow('CPU', num(latest.cpu), num(th.cpu)));
+    metrics.appendChild(metricRow('内存', num(latest.mem), num(th.mem)));
+    metrics.appendChild(metricRow('磁盘', num(latest.disk), num(th.disk)));
+    card.appendChild(metrics);
+
+    card.appendChild(sparkline(srv.history, !srv.online));
+
+    var foot = el('div', 'card-foot');
+    var cells = [
+      ['负载', num(latest.load1).toFixed(2)],
+      ['入站', rate(latest.net_in)],
+      ['出站', rate(latest.net_out)],
+      ['运行', srv.online ? uptime(srv.uptime) : '—']
+    ];
+    cells.forEach(function(pair){
+      var cell = el('div');
+      cell.appendChild(el('span', null, pair[0]));
+      cell.appendChild(el('b', null, pair[1]));
+      foot.appendChild(cell);
+    });
+    card.appendChild(foot);
+
+    var last = el('div', 'lastseen');
+    last.appendChild(el('span', null, '最后上报：' + ago(srv.last_seen, snap.now) + '（' + clock(srv.last_seen) + '）'));
+    if (!srv.online) last.appendChild(el('span', null, '已离线'));
+    card.appendChild(last);
+    return card;
+  }
+
+  function renderEvents(events){
+    var box = $('events');
+    box.textContent = '';
+    if (!events || !events.length) {
+      box.appendChild(el('div', 'events-empty', '暂无事件。服务器离线、恢复以及资源超阈值都会记录在这里。'));
+      return;
+    }
+    events.forEach(function(ev){
+      var row = el('div', 'event ' + (ev.level === 'alert' ? 'alert' : 'ok'));
+      row.appendChild(el('span', 'dot'));
+      row.appendChild(el('span', 'event-time', clock(ev.time)));
+      var msg = el('span', 'event-msg');
+      if (RULE_LABEL[ev.kind]) {
+        // 资源类事件：彩色标签 + 正文（正文不再重复“CPU/内存/磁盘”）
+        msg.appendChild(el('b', 'ev-kind', KIND_LABEL[ev.kind] || ev.kind));
+        msg.appendChild(document.createTextNode(' ' + ev.message));
+      } else {
+        // 上下线事件：正文本身已带服务器名，不再加标签
+        msg.textContent = ev.message;
+      }
+      row.appendChild(msg);
+      box.appendChild(row);
+    });
+  }
+
+  function render(snap){
+    var total = num(snap.total), online = num(snap.online), firing = num(snap.firing), offline = Math.max(0, total - online);
+    $('stat-online').textContent = online + ' / ' + total;
+    $('stat-offline').textContent = String(offline);
+    $('stat-firing').textContent = String(firing);
+    $('stat-offline-box').classList.toggle('bad', offline > 0);
+    $('stat-firing-box').classList.toggle('bad', firing > 0);
+    $('stat-updated').textContent = clock(snap.now);
+
+    var grid = $('grid');
+    grid.textContent = '';
+    if (!snap.servers || !snap.servers.length) {
+      var empty = el('div', 'empty');
+      empty.appendChild(el('h3', null, '还没有服务器接入'));
+      empty.appendChild(el('p', null, '在每台被监控的服务器上运行 Agent（把地址和 Token 换成你自己的），几秒后这里就会出现它的状态：'));
+      var pre = el('pre');
+      pre.textContent = './minimon agent -server http://<Dashboard地址>:8080 -token <server.json 里的 token> -name <服务器名称>';
+      empty.appendChild(pre);
+      grid.appendChild(empty);
+    } else {
+      snap.servers.forEach(function(srv){ grid.appendChild(buildCard(srv, snap)); });
+    }
+    renderEvents(snap.events);
+  }
+
+  function refresh(){
+    if (inflight) return;
+    inflight = true;
+    Promise.resolve({ ok: true, json: function(){ return Promise.resolve(window.__SNAP__); } })
+      .then(function(res){
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      })
+      .then(function(snap){
+        render(snap);
+        $('banner').classList.add('hidden');
+      })
+      .catch(function(err){
+        var b = $('banner');
+        b.textContent = '无法连接 Dashboard 服务（' + (err && err.message ? err.message : '网络错误') + '），正在自动重试…';
+        b.classList.remove('hidden');
+      })
+      .then(function(){ inflight = false; });
+  }
+
+  document.addEventListener('visibilitychange', function(){
+    if (!document.hidden) refresh();
+  });
+
+  refresh();
+  setInterval(refresh, REFRESH_MS);
+})();
+</script>
+</body>
+</html>

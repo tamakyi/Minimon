@@ -1,0 +1,10 @@
+# 本地构建产物
+/minimon
+/minimon.exe
+/dist/
+/.e2e/
+
+# 运行时文件（含 Token 与状态，不入库）
+/server.json
+/minimon-state.json
+*.tmp
