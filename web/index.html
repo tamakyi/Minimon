@@ -46,6 +46,12 @@
   .tag{font-size:11.5px;font-weight:600;border-radius:6px;padding:1px 8px}
   .tag.alert{color:#b91c1c;background:#fef2f2;border:1px solid #fecaca}
 
+  .checks{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 2px}
+  .chk{font-size:11.5px;line-height:1.6;border-radius:6px;padding:0 7px;border:1px solid var(--line);background:#f8fafc;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chk.ok{color:#15803d;background:#f0fdf4;border-color:#bbf7d0}
+  .chk.fail{color:#b91c1c;background:#fef2f2;border-color:#fecaca;font-weight:600}
+  .card.offline .chk{opacity:.6}
+
   .metric{margin-bottom:10px}
   .metric-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px}
   .metric-label{font-size:12px;color:var(--muted)}
@@ -130,7 +136,7 @@
     <div id="events" class="events"></div>
   </section>
 
-  <footer class="foot">Minimon 0.1.0 · 单二进制轻量监控 · 每 5 秒自动刷新</footer>
+  <footer class="foot">Minimon 0.2.0 · 单二进制轻量监控 · SQLite 存储 · 端口/进程检查 · 每 5 秒自动刷新</footer>
 </div>
 
 <script>
@@ -280,6 +286,19 @@
     metrics.appendChild(metricRow('磁盘', num(latest.disk), num(th.disk)));
     card.appendChild(metrics);
 
+    var checks = srv.checks || [];
+    if (checks.length) {
+      var checksWrap = el('div', 'checks');
+      checks.forEach(function(c){
+        var chip = el('span', 'chk ' + (c.ok ? 'ok' : 'fail'));
+        var label = (c.kind === 'proc' ? '进程 ' : '端口 ') + c.target;
+        chip.textContent = label + (c.ok ? ' ✓' : ' ✗');
+        if (c.detail) chip.title = c.detail;
+        checksWrap.appendChild(chip);
+      });
+      card.appendChild(checksWrap);
+    }
+
     card.appendChild(sparkline(srv.history, !srv.online));
 
     var foot = el('div', 'card-foot');
@@ -316,12 +335,12 @@
       row.appendChild(el('span', 'dot'));
       row.appendChild(el('span', 'event-time', clock(ev.time)));
       var msg = el('span', 'event-msg');
-      if (RULE_LABEL[ev.kind]) {
-        // 资源类事件：彩色标签 + 正文（正文不再重复“CPU/内存/磁盘”）
+      if (ev.kind === 'cpu' || ev.kind === 'mem' || ev.kind === 'disk') {
+        // 资源阈值事件：彩色标签 + 正文（正文不再重复“CPU/内存/磁盘”）
         msg.appendChild(el('b', 'ev-kind', KIND_LABEL[ev.kind] || ev.kind));
         msg.appendChild(document.createTextNode(' ' + ev.message));
       } else {
-        // 上下线事件：正文本身已带服务器名，不再加标签
+        // 上下线、端口/进程事件的正文已自带完整描述，不再加标签
         msg.textContent = ev.message;
       }
       row.appendChild(msg);
@@ -345,7 +364,7 @@
       empty.appendChild(el('h3', null, '还没有服务器接入'));
       empty.appendChild(el('p', null, '在每台被监控的服务器上运行 Agent（把地址和 Token 换成你自己的），几秒后这里就会出现它的状态：'));
       var pre = el('pre');
-      pre.textContent = './minimon agent -server http://<Dashboard地址>:8080 -token <server.json 里的 token> -name <服务器名称>';
+      pre.textContent = './minimon agent -server http://<Dashboard地址>:8080 -token <server.json 里的 token> -name <服务器名称>\n  -ports 80,443,6379 -procs nginx,redis-server';
       empty.appendChild(pre);
       grid.appendChild(empty);
     } else {
@@ -357,7 +376,7 @@
   function refresh(){
     if (inflight) return;
     inflight = true;
-    fetch('/api/servers', { cache: 'no-store' })
+    fetch('/api/servers', { cache: 'no-store', credentials: 'same-origin' })
       .then(function(res){
         if (!res.ok) throw new Error('HTTP ' + res.status);
         return res.json();

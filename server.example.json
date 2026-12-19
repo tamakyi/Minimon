@@ -1,18 +1,21 @@
 {
   "listen": ":8080",
   "token": "请替换为随机长字符串，例如 openssl rand -hex 16 的输出",
+  "auth_user": "admin",
+  "auth_password": "请替换为看板登录密码（首次自动生成的配置会自动填好随机密码）",
   "offline_after": 30,
   "alert_after": 3,
   "cooldown": 600,
   "hysteresis": 5,
   "history_limit": 60,
-  "state_file": "minimon-state.json",
+  "db_file": "minimon.db",
   "thresholds": {
     "cpu": 90,
     "mem": 90,
     "disk": 90
   },
   "notifiers": [
+    { "type": "meow", "domain": "https://api.chuckfang.com", "user_id": "你的MeoW昵称", "category": "服务器告警" },
     { "type": "wecom", "url": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=你的key" },
     { "type": "feishu", "url": "https://open.feishu.cn/open-apis/bot/v2/hook/你的hook" },
     { "type": "bark", "url": "https://api.day.app/你的key" },

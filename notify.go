@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -103,6 +105,83 @@ func (n *telegramNotifier) Send(ctx context.Context, a Alert) error {
 	})
 }
 
+// meowNotifier 对接 MeoW 消息推送 API（https://www.chuckfang.com/MeoW/api_doc.html）：
+// POST {domain}/{昵称}，JSON 正文 {title, msg, category}，响应 {status, data, msg}。
+// 域名与用户昵称（user_id）均来自配置，因此可指向官方服务或自建/镜像地址。
+type meowNotifier struct {
+	endpoint string
+	category string
+	client   *http.Client
+}
+
+func (n *meowNotifier) Name() string { return "meow" }
+
+func (n *meowNotifier) Send(ctx context.Context, a Alert) error {
+	payload := map[string]any{"title": a.Title, "msg": a.Message}
+	if n.category != "" {
+		payload["category"] = n.category
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.endpoint, bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	req.Header.Set("User-Agent", "minimon/"+version)
+	resp, err := n.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	// MeoW 的业务结果在 JSON 里：HTTP 200 也可能是业务错误（如 413/429）
+	var result struct {
+		Status int    `json:"status"`
+		Data   bool   `json:"data"`
+		Msg    string `json:"msg"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return fmt.Errorf("解析 MeoW 响应失败: %w（原始响应: %s）", err, strings.TrimSpace(string(body)))
+	}
+	if result.Status != 200 || !result.Data {
+		return fmt.Errorf("MeoW 业务错误 status=%d: %s", result.Status, result.Msg)
+	}
+	return nil
+}
+
+func newMeowNotifier(domain, userID, category string, client *http.Client) (*meowNotifier, error) {
+	domain = strings.TrimSpace(domain)
+	userID = strings.TrimSpace(userID)
+	category = strings.TrimSpace(category)
+	if domain == "" || userID == "" {
+		return nil, errors.New("meow 需要配置 domain 与 user_id")
+	}
+	if strings.Contains(userID, "/") {
+		return nil, errors.New("meow 的 user_id（昵称）不能包含 /")
+	}
+	lower := strings.ToLower(domain)
+	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+		domain = "https://" + domain
+	}
+	if category == "" {
+		category = "服务器告警"
+	}
+	if len([]rune(category)) > 10 {
+		return nil, errors.New("meow 的 category 最多 10 个字")
+	}
+	return &meowNotifier{
+		endpoint: strings.TrimRight(domain, "/") + "/" + url.PathEscape(userID),
+		category: category,
+		client:   client,
+	}, nil
+}
+
 // BuildNotifiers 根据配置构建通知渠道；单条配置有误时记录错误并跳过，不影响其余渠道。
 func BuildNotifiers(cfgs []NotifierConfig, client *http.Client) ([]Notifier, []error) {
 	var out []Notifier
@@ -135,6 +214,17 @@ func BuildNotifiers(cfgs []NotifierConfig, client *http.Client) ([]Notifier, []e
 			out = append(out, &textNotifier{name: "feishu", url: u, client: client, payload: func(a Alert) any {
 				return map[string]any{"msg_type": "text", "content": map[string]string{"text": alertText(a)}}
 			}})
+		case "meow":
+			domain := strings.TrimSpace(c.Domain)
+			if domain == "" {
+				domain = strings.TrimSpace(c.URL)
+			}
+			n, err := newMeowNotifier(domain, c.UserID, c.Category, client)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("notifiers[%d] %v", i, err))
+				continue
+			}
+			out = append(out, n)
 		case "webhook", "generic":
 			if u == "" {
 				errs = append(errs, fmt.Errorf("notifiers[%d] webhook 缺少 url", i))

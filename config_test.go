@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -23,6 +24,12 @@ func TestLoadOrCreateConfig(t *testing.T) {
 	}
 	if cfg.Thresholds.CPU != 90 || cfg.Thresholds.Mem != 90 || cfg.Thresholds.Disk != 90 {
 		t.Fatalf("默认阈值不正确: %+v", cfg.Thresholds)
+	}
+	if cfg.AuthUser != "admin" || len(cfg.AuthPassword) != 16 || cfg.DBFile != "minimon.db" {
+		t.Fatalf("默认认证/数据库配置不正确: user=%q pass=%q db=%q", cfg.AuthUser, cfg.AuthPassword, cfg.DBFile)
+	}
+	if cfg.Token == cfg.AuthPassword {
+		t.Fatalf("接入 Token 与看板密码不应相同")
 	}
 	if _, err := os.Stat(path + ".tmp"); err == nil {
 		t.Fatalf("不应残留临时文件")
@@ -49,8 +56,29 @@ func TestLoadOrCreateConfig(t *testing.T) {
 	if cfg3.Listen != ":9000" || cfg3.OfflineAfter != 10 || cfg3.Thresholds.CPU != 80 {
 		t.Fatalf("显式配置被覆盖: %+v", cfg3)
 	}
-	if cfg3.Token == "" || cfg3.AlertAfter != 3 || cfg3.Cooldown != 600 || cfg3.Hysteresis != 5 || cfg3.HistoryLimit != 60 || cfg3.StateFile == "" || cfg3.Thresholds.Disk != 0 {
+	if cfg3.Token == "" || cfg3.AuthUser != "admin" || cfg3.AuthPassword == "" || cfg3.AlertAfter != 3 || cfg3.Cooldown != 600 || cfg3.Hysteresis != 5 || cfg3.HistoryLimit != 60 || cfg3.DBFile != "minimon.db" || cfg3.Thresholds.Disk != 0 {
 		t.Fatalf("缺省字段未按预期补全: %+v", cfg3)
+	}
+
+	// 0.1.x 的旧配置（只有 state_file，没有 auth_* / db_file）：补全后写回文件
+	legacy := filepath.Join(dir, "legacy.json")
+	if err := os.WriteFile(legacy, []byte(`{"listen":":8081","token":"abc","state_file":"minimon-state.json"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg5, created5, err := LoadOrCreateConfig(legacy)
+	if err != nil || created5 {
+		t.Fatalf("加载旧配置失败: created=%v err=%v", created5, err)
+	}
+	if cfg5.Token != "abc" || cfg5.AuthUser != "admin" || cfg5.AuthPassword == "" || cfg5.DBFile != "minimon.db" {
+		t.Fatalf("旧配置补全不正确: %+v", cfg5)
+	}
+	cfg5b, _, _ := LoadOrCreateConfig(legacy)
+	if cfg5b.AuthPassword != cfg5.AuthPassword {
+		t.Fatalf("补全的看板密码应写回文件并保持稳定")
+	}
+	ents, _ := os.ReadFile(legacy)
+	if !strings.Contains(string(ents), `"auth_password"`) {
+		t.Fatalf("旧配置应被重写并包含 auth_password 字段: %s", ents)
 	}
 
 	// 空 token 会被补全并写回文件

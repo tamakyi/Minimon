@@ -15,7 +15,7 @@ func testConfig() *Config {
 		Cooldown:     60,
 		Hysteresis:   5,
 		HistoryLimit: 10,
-		StateFile:    "state.json",
+		DBFile:       "state.db",
 		Thresholds:   Thresholds{CPU: 90, Mem: 80, Disk: 85},
 	}
 }
@@ -26,6 +26,7 @@ func newTestStore(t *testing.T, cfg *Config, path string) *Store {
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
+	t.Cleanup(func() { _ = st.Close() })
 	return st
 }
 
@@ -38,7 +39,7 @@ func testReport(id string, cpu, mem, disk float64) Report {
 
 func TestOfflineAndRecoveryAlerts(t *testing.T) {
 	cfg := testConfig()
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(t.TempDir(), "state.db")
 	st := newTestStore(t, cfg, path)
 
 	// 首次上报：正常上线，不产生通知
@@ -80,7 +81,7 @@ func TestOfflineAndRecoveryAlerts(t *testing.T) {
 
 func TestThresholdAlertLifecycle(t *testing.T) {
 	cfg := testConfig() // CPU 阈值 90，连续 2 次，滞回 5，冷却 60
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(t.TempDir(), "state.db")
 	st := newTestStore(t, cfg, path)
 
 	// 第 1 次超阈值：仅累计，不告警
@@ -118,7 +119,7 @@ func TestThresholdAlertLifecycle(t *testing.T) {
 
 func TestCooldownRenotify(t *testing.T) {
 	cfg := testConfig()
-	st := newTestStore(t, cfg, filepath.Join(t.TempDir(), "state.json"))
+	st := newTestStore(t, cfg, filepath.Join(t.TempDir(), "state.db"))
 
 	st.ApplyReport(2000, testReport("a", 95, 10, 10))
 	if a, _ := st.ApplyReport(2010, testReport("a", 95, 10, 10)); len(a) != 1 {
@@ -135,7 +136,7 @@ func TestCooldownRenotify(t *testing.T) {
 
 func TestBreachesResetAfterNormalSample(t *testing.T) {
 	cfg := testConfig()
-	st := newTestStore(t, cfg, filepath.Join(t.TempDir(), "state.json"))
+	st := newTestStore(t, cfg, filepath.Join(t.TempDir(), "state.db"))
 
 	st.ApplyReport(3000, testReport("a", 95, 10, 10)) // breach 1
 	st.ApplyReport(3010, testReport("a", 50, 10, 10)) // 正常 → 计数清零
@@ -149,7 +150,7 @@ func TestBreachesResetAfterNormalSample(t *testing.T) {
 
 func TestOfflineResetsFiringRules(t *testing.T) {
 	cfg := testConfig()
-	st := newTestStore(t, cfg, filepath.Join(t.TempDir(), "state.json"))
+	st := newTestStore(t, cfg, filepath.Join(t.TempDir(), "state.db"))
 
 	st.ApplyReport(4000, testReport("a", 95, 10, 10))
 	if a, _ := st.ApplyReport(4010, testReport("a", 95, 10, 10)); len(a) != 1 {
@@ -172,13 +173,16 @@ func TestOfflineResetsFiringRules(t *testing.T) {
 
 func TestPersistenceAcrossRestart(t *testing.T) {
 	cfg := testConfig()
-	path := filepath.Join(t.TempDir(), "state.json")
+	path := filepath.Join(t.TempDir(), "state.db")
 	st := newTestStore(t, cfg, path)
 
 	st.ApplyReport(1000, testReport("a", 50, 20, 30))
 	st.ApplyReport(1010, testReport("a", 60, 20, 30))
 
-	// 模拟服务重启：重新从文件加载
+	// 模拟服务重启：先关闭数据库连接，再重新从文件加载
+	if err := st.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
 	st2 := newTestStore(t, cfg, path)
 	snap := st2.Snapshot(1011)
 	if snap.Total != 1 || snap.Online != 1 {
@@ -196,6 +200,9 @@ func TestPersistenceAcrossRestart(t *testing.T) {
 	}
 
 	// 离线状态也被持久化：再次重启不会重复告警
+	if err := st2.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
 	st3 := newTestStore(t, cfg, path)
 	if a := st3.SweepOffline(1100); len(a) != 0 {
 		t.Fatalf("不应重复离线告警: %+v", a)
@@ -207,7 +214,7 @@ func TestPersistenceAcrossRestart(t *testing.T) {
 
 func TestHistoryLimitAndEventsLimit(t *testing.T) {
 	cfg := testConfig() // HistoryLimit 10
-	st := newTestStore(t, cfg, filepath.Join(t.TempDir(), "state.json"))
+	st := newTestStore(t, cfg, filepath.Join(t.TempDir(), "state.db"))
 
 	for i := 1; i <= 12; i++ {
 		st.ApplyReport(int64(5000+i*10), testReport("a", float64(i), 10, 10))
@@ -225,7 +232,7 @@ func TestHistoryLimitAndEventsLimit(t *testing.T) {
 }
 
 func TestInvalidReportRejected(t *testing.T) {
-	st := newTestStore(t, testConfig(), filepath.Join(t.TempDir(), "state.json"))
+	st := newTestStore(t, testConfig(), filepath.Join(t.TempDir(), "state.db"))
 	if _, err := st.ApplyReport(1, testReport("   ", 1, 1, 1)); err == nil {
 		t.Fatalf("空 id 应被拒绝")
 	}
@@ -237,7 +244,7 @@ func TestInvalidReportRejected(t *testing.T) {
 func TestThresholdDisabledWhenZero(t *testing.T) {
 	cfg := testConfig()
 	cfg.Thresholds.CPU = 0
-	st := newTestStore(t, cfg, filepath.Join(t.TempDir(), "state.json"))
+	st := newTestStore(t, cfg, filepath.Join(t.TempDir(), "state.db"))
 	for i := 0; i < 5; i++ {
 		if a, _ := st.ApplyReport(int64(7000+i*10), testReport("a", 100, 10, 10)); len(a) != 0 {
 			t.Fatalf("阈值 <=0 时应关闭该项告警: %+v", a)
@@ -258,5 +265,192 @@ func TestHumanDuration(t *testing.T) {
 		if got := humanDuration(in); got != want {
 			t.Errorf("humanDuration(%d) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func portReport(id string, ok bool, detail string) Report {
+	rep := testReport(id, 10, 10, 10)
+	rep.Checks = []CheckResult{{Kind: KindPort, Target: "127.0.0.1:6379", OK: ok, Detail: detail}}
+	return rep
+}
+
+func TestPortCheckAlertAndRecovery(t *testing.T) {
+	cfg := testConfig() // AlertAfter 2, Cooldown 60
+	st := newTestStore(t, cfg, filepath.Join(t.TempDir(), "state.db"))
+
+	if a, _ := st.ApplyReport(1000, portReport("a", false, "dial tcp 127.0.0.1:6379: connect: connection refused")); len(a) != 0 {
+		t.Fatalf("首次检查失败不应立即告警: %+v", a)
+	}
+	a, _ := st.ApplyReport(1010, portReport("a", false, "dial tcp 127.0.0.1:6379: connect: connection refused"))
+	if len(a) != 1 || a[0].Kind != KindPort || a[0].Level != LevelAlert {
+		t.Fatalf("连续 2 次失败应产生端口告警: %+v", a)
+	}
+	if a[0].Title != "[Minimon] a 端口 127.0.0.1:6379 不可达" || !strings.Contains(a[0].Message, "connection refused") {
+		t.Fatalf("端口告警文案不正确: %+v", a[0])
+	}
+	if a, _ := st.ApplyReport(1020, portReport("a", false, "")); len(a) != 0 {
+		t.Fatalf("冷却期内不应重复提醒: %+v", a)
+	}
+	a, _ = st.ApplyReport(1080, portReport("a", false, ""))
+	if len(a) != 1 || a[0].Level != LevelAlert || !strings.Contains(a[0].Title, "仍不可达") {
+		t.Fatalf("超过冷却期应再次提醒: %+v", a)
+	}
+
+	snap := st.Snapshot(1081)
+	if snap.Firing != 1 || len(snap.Servers[0].Checks) != 1 || !snap.Servers[0].Checks[0].Alerted || snap.Servers[0].Checks[0].OK {
+		t.Fatalf("快照检查状态不正确: firing=%d checks=%+v", snap.Firing, snap.Servers[0].Checks)
+	}
+
+	a, _ = st.ApplyReport(1090, portReport("a", true, ""))
+	if len(a) != 1 || a[0].Kind != KindPort || a[0].Level != LevelOK {
+		t.Fatalf("恢复后应产生端口恢复通知: %+v", a)
+	}
+	if a[0].Title != "[Minimon] a 端口 127.0.0.1:6379 已恢复" || !strings.Contains(a[0].Message, "已恢复可连接") {
+		t.Fatalf("端口恢复文案不正确: %+v", a[0])
+	}
+	snap = st.Snapshot(1091)
+	if snap.Firing != 0 || snap.Servers[0].Checks[0].Alerted || !snap.Servers[0].Checks[0].OK {
+		t.Fatalf("恢复后检查状态不正确: firing=%d checks=%+v", snap.Firing, snap.Servers[0].Checks)
+	}
+}
+
+func TestProcCheckAlertAndRecovery(t *testing.T) {
+	cfg := testConfig()
+	st := newTestStore(t, cfg, filepath.Join(t.TempDir(), "state.db"))
+	rep := testReport("a", 10, 10, 10)
+	rep.Checks = []CheckResult{{Kind: KindProc, Target: "nginx", OK: false}}
+
+	_, _ = st.ApplyReport(2000, rep)
+	a, _ := st.ApplyReport(2010, rep)
+	if len(a) != 1 || a[0].Kind != KindProc || a[0].Level != LevelAlert || a[0].Title != "[Minimon] a 进程 nginx 未运行" {
+		t.Fatalf("应产生进程未运行告警: %+v", a)
+	}
+	if !strings.Contains(a[0].Message, "进程 nginx 连续 2 次检查未通过") {
+		t.Fatalf("进程告警文案不正确: %s", a[0].Message)
+	}
+	rep.Checks[0].OK = true
+	a, _ = st.ApplyReport(2020, rep)
+	if len(a) != 1 || a[0].Kind != KindProc || a[0].Level != LevelOK || a[0].Title != "[Minimon] a 进程 nginx 已恢复" {
+		t.Fatalf("应产生进程恢复通知: %+v", a)
+	}
+	if !strings.Contains(a[0].Message, "进程 nginx 已恢复运行") {
+		t.Fatalf("进程恢复文案不正确: %s", a[0].Message)
+	}
+}
+
+func TestChecksMixedAndRemoved(t *testing.T) {
+	cfg := testConfig()
+	st := newTestStore(t, cfg, filepath.Join(t.TempDir(), "state.db"))
+	rep := testReport("a", 10, 10, 10)
+	rep.Checks = []CheckResult{
+		{Kind: KindPort, Target: "127.0.0.1:80", OK: true},
+		{Kind: KindPort, Target: "127.0.0.1:6379", OK: false, Detail: "refused"},
+		{Kind: KindProc, Target: "nginx", OK: true},
+	}
+	_, _ = st.ApplyReport(3000, rep)
+	if a, _ := st.ApplyReport(3010, rep); len(a) != 1 || a[0].Kind != KindPort {
+		t.Fatalf("应只有端口 6379 告警: %+v", a)
+	}
+	srv := st.Snapshot(3011).Servers[0]
+	if len(srv.Checks) != 3 {
+		t.Fatalf("应保存 3 个检查项: %+v", srv.Checks)
+	}
+	// 按 kind,target 字典序排序："127.0.0.1:6379" < "127.0.0.1:80" < "nginx"
+	if srv.Checks[0].Target != "127.0.0.1:6379" || srv.Checks[1].Target != "127.0.0.1:80" || srv.Checks[2].Kind != KindProc {
+		t.Fatalf("检查项排序不正确: %+v", srv.Checks)
+	}
+
+	// Agent 去掉端口 6379 的检查后：该检查项及其告警状态被移除，也不产生恢复通知
+	rep.Checks = []CheckResult{
+		{Kind: KindPort, Target: "127.0.0.1:80", OK: true},
+		{Kind: KindProc, Target: "nginx", OK: true},
+	}
+	a, _ := st.ApplyReport(3020, rep)
+	if len(a) != 0 {
+		t.Fatalf("移除检查项不应产生通知: %+v", a)
+	}
+	snap := st.Snapshot(3021)
+	if len(snap.Servers[0].Checks) != 2 || snap.Firing != 0 {
+		t.Fatalf("移除后应只剩 2 个检查项且无活跃告警: checks=%+v firing=%d", snap.Servers[0].Checks, snap.Firing)
+	}
+
+	// 不再上报任何检查项（空列表）：全部移除
+	rep.Checks = nil
+	if a, _ := st.ApplyReport(3030, rep); len(a) != 0 {
+		t.Fatalf("空检查列表不应产生通知: %+v", a)
+	}
+	if got := len(st.Snapshot(3031).Servers[0].Checks); got != 0 {
+		t.Fatalf("空检查列表应清空检查项，剩余 %d", got)
+	}
+}
+
+func TestOfflineResetsCheckAlerts(t *testing.T) {
+	cfg := testConfig()
+	st := newTestStore(t, cfg, filepath.Join(t.TempDir(), "state.db"))
+	rep := portReport("a", false, "refused")
+	_, _ = st.ApplyReport(4000, rep)
+	if a, _ := st.ApplyReport(4010, rep); len(a) != 1 {
+		t.Fatalf("应触发端口告警: %+v", a)
+	}
+	alerts := st.SweepOffline(4041)
+	if len(alerts) != 1 || alerts[0].Kind != KindOffline {
+		t.Fatalf("离线时应只产生离线告警（检查项告警被静默复位）: %+v", alerts)
+	}
+	srv := st.Snapshot(4041).Servers[0]
+	if len(srv.Checks) != 1 {
+		t.Fatalf("离线后应保留检查项用于展示: %+v", srv.Checks)
+	}
+	// 最后上报时端口仍是失败状态（OK=false 保留），但告警状态已复位
+	if srv.Checks[0].OK || srv.Checks[0].Alerted || srv.Checks[0].Failures != 0 {
+		t.Fatalf("离线后检查项告警状态应复位: %+v", srv.Checks[0])
+	}
+	// 恢复上线后第一次仍失败：只产生上线通知，需再连续失败达到 alert_after 才会重新告警
+	a, _ := st.ApplyReport(4100, rep)
+	if len(a) != 1 || a[0].Kind != KindOnline {
+		t.Fatalf("恢复上线首报应只有上线通知: %+v", a)
+	}
+	a, _ = st.ApplyReport(4110, rep)
+	if len(a) != 1 || a[0].Kind != KindPort || a[0].Level != LevelAlert {
+		t.Fatalf("恢复后再次连续失败应重新告警: %+v", a)
+	}
+}
+
+func TestCheckStatePersistsAcrossRestart(t *testing.T) {
+	cfg := testConfig()
+	path := filepath.Join(t.TempDir(), "state.db")
+	st := newTestStore(t, cfg, path)
+	rep := portReport("a", false, "refused")
+	_, _ = st.ApplyReport(5000, rep)
+	if a, _ := st.ApplyReport(5010, rep); len(a) != 1 {
+		t.Fatalf("应触发端口告警: %+v", a)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	st2 := newTestStore(t, cfg, path)
+	snap := st2.Snapshot(5011)
+	if len(snap.Servers[0].Checks) != 1 || !snap.Servers[0].Checks[0].Alerted || snap.Servers[0].Checks[0].Failures != 2 {
+		t.Fatalf("重启后检查项状态应保留: %+v", snap.Servers[0].Checks)
+	}
+	if a, _ := st2.ApplyReport(5020, rep); len(a) != 0 {
+		t.Fatalf("重启后冷却期内不应重复提醒: %+v", a)
+	}
+}
+
+func TestInvalidChecksRejected(t *testing.T) {
+	st := newTestStore(t, testConfig(), filepath.Join(t.TempDir(), "state.db"))
+	rep := testReport("a", 1, 1, 1)
+	rep.Checks = []CheckResult{{Kind: "http", Target: "x", OK: true}}
+	if _, err := st.ApplyReport(1, rep); err == nil {
+		t.Fatalf("不支持的检查类型应被拒绝")
+	}
+	rep.Checks = []CheckResult{{Kind: KindPort, Target: "  ", OK: true}}
+	if _, err := st.ApplyReport(1, rep); err == nil {
+		t.Fatalf("空 target 应被拒绝")
+	}
+	// 被拒绝的上报不应写入任何服务器
+	if snap := st.Snapshot(2); snap.Total != 0 {
+		t.Fatalf("非法上报不应落库: %+v", snap)
 	}
 }
